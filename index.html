@@ -1,0 +1,270 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <title>聲波縱波物理模擬器</title>
+    <style>
+        body { font-family: sans-serif; background: #1a1a1a; color: white; display: flex; flex-direction: column; align-items: center; }
+        canvas { background: #000; border: 1px solid #444; margin: 10px; }
+        .controls { background: #333; padding: 15px; border-radius: 8px; margin-bottom: 10px; width: 800px; }
+        .legend { display: flex; gap: 20px; font-size: 0.9em; margin-top: 5px; }
+        .label { font-weight: bold; }
+        .displacement { color: #4facfe; }
+        .pressure { color: #f093fb; }
+    </style>
+</head>
+<body>
+
+    <h2>聲波：空氣分子震動與波形模擬</h2>
+    <h3 id="waveEquation" style="margin-top: 0.2em; color: #d1f7c4;">位移方程式: s(x,t) = 30 sin(0.0314x - 0.20t)</h3>
+    <h3 id="velocityEquation" style="margin-top: 0.2em; color: #9bebff;">速度方程式: v(t) = 30 × 0.20 cos(0.0314x - 0.20t)</h3>
+    
+    <div class="controls">
+        <div class="legend">
+            <div><span class="label displacement">藍色線：</span>位移波 (Displacement) - 分子偏離平衡點的距離</div>
+            <div><span class="label pressure">粉色線：</span>壓力波 (Pressure) - 偏離平均大氣壓的程度</div>
+        </div>
+        <p style="font-size: 0.85em; color: #ccc;">
+            觀察重點：位移為 0 的點（波谷/波峰），正好對應到密部或疏部的中央。
+        </p>
+        
+        <!-- 新增控制項 -->
+        <div style="margin-top: 15px; display: flex; flex-wrap: wrap; gap: 15px; align-items: center;">
+            <div>
+                <label for="kControl">波數 k (1/波長):</label>
+                <input type="range" id="kControl" min="0.001" max="0.05" step="0.001" value="0.0314">
+                <span id="kValue">0.0314</span>
+            </div>
+            <div>
+                <label for="omegaControl">角頻率 ω:</label>
+                <input type="range" id="omegaControl" min="0.001" max="0.5" step="0.01" value="0.2">
+                <span id="omegaValue">0.20</span>
+            </div>
+            <div>
+                <label for="amplitudeControl">振幅 A:</label>
+                <input type="range" id="amplitudeControl" min="5" max="100" step="1" value="30">
+                <span id="amplitudeValue">30</span>
+            </div>
+            <div>
+                <button id="pauseBtn">暫停</button>
+                <button id="playBtn" style="display:none;">開始</button>
+            </div>
+            <div>
+                <label>速度:</label>
+                <button id="speed1x">1x</button>
+                <button id="speed05x">0.5x</button>
+                <button id="speed02x">0.2x</button>
+                <button id="speed01x">0.1x</button>
+            </div>
+            <div>
+                <button id="stepBtn" style="display:none;">逐幀檢視</button>
+            </div>
+        </div>
+    </div>
+
+    <canvas id="waveCanvas" width="800" height="500"></canvas>
+
+<script>
+const canvas = document.getElementById('waveCanvas');
+const ctx = canvas.getContext('2d');
+
+const width = canvas.width;
+const height = canvas.height;
+
+// 物理參數
+let time = 0;
+let k = 0.0314; // 波數 k = 2π / wavelength, 初始 wavelength=200
+let omega = 0.2; // 角頻率 ω
+let A = 30; // 振幅
+let isPaused = false;
+let speedFactor = 1;
+
+// 控制項元素
+const kControl = document.getElementById('kControl');
+const kValue = document.getElementById('kValue');
+const omegaControl = document.getElementById('omegaControl');
+const omegaValue = document.getElementById('omegaValue');
+const amplitudeControl = document.getElementById('amplitudeControl');
+const amplitudeValue = document.getElementById('amplitudeValue');
+const waveEquation = document.getElementById('waveEquation');
+const velocityEquation = document.getElementById('velocityEquation');
+const pauseBtn = document.getElementById('pauseBtn');
+const playBtn = document.getElementById('playBtn');
+const speed1x = document.getElementById('speed1x');
+const speed05x = document.getElementById('speed05x');
+const speed02x = document.getElementById('speed02x');
+const speed01x = document.getElementById('speed01x');
+const stepBtn = document.getElementById('stepBtn');
+
+// 事件監聽器
+omegaControl.addEventListener('input', (e) => {
+    omega = parseFloat(e.target.value);
+    omegaValue.textContent = omega.toFixed(2);
+    updateEquationText();
+});
+
+amplitudeControl.addEventListener('input', (e) => {
+    A = parseFloat(e.target.value);
+    amplitudeValue.textContent = A;
+    updateEquationText();
+});
+
+function updateEquationText() {
+    waveEquation.textContent = `位移方程式: s(x,t) = ${A} sin(${k.toFixed(4)}x - ${omega.toFixed(2)}t)`;
+    velocityEquation.textContent = `速度方程式: v(t) = ${A} × ${omega.toFixed(2)} cos(${k.toFixed(4)}x - ${omega.toFixed(2)}t)`;
+}
+
+kControl.addEventListener('input', (e) => {
+    k = parseFloat(e.target.value);
+    kValue.textContent = k.toFixed(4);
+    updateEquationText();
+});
+
+pauseBtn.addEventListener('click', () => {
+    isPaused = true;
+    pauseBtn.style.display = 'none';
+    playBtn.style.display = 'inline';
+    stepBtn.style.display = 'inline';
+});
+
+playBtn.addEventListener('click', () => {
+    isPaused = false;
+    stepBtn.style.display = 'none';
+    playBtn.style.display = 'none';
+    pauseBtn.style.display = 'inline';
+    draw();
+});
+
+speed1x.addEventListener('click', () => { speedFactor = 1; });
+speed05x.addEventListener('click', () => { speedFactor = 0.5; });
+speed02x.addEventListener('click', () => { speedFactor = 0.2; });
+speed01x.addEventListener('click', () => { speedFactor = 0.1; });
+
+stepBtn.addEventListener('click', () => {
+    if (isPaused) {
+        time += omega;
+        draw();
+    }
+});
+
+// 初始化粒子位置 (格子狀)
+const particles = [];
+const rows = 12;
+const cols = 40;
+const spacingX = width / cols;
+const spacingY = 150 / rows;
+
+// 十六進制轉RGB函數 (用於創建半透明顏色)
+function hexToRgb(hex) {
+    const result = /^#?([a-f\d]{2})([a-f\d]{2})([a-f\d]{2})$/i.exec(hex);
+    return result ? `${parseInt(result[1], 16)},${parseInt(result[2], 16)},${parseInt(result[3], 16)}` : "255,255,255";
+}
+
+function draw() {
+    ctx.clearRect(0, 0, width, height);
+    
+    // 1. 繪製空氣分子模擬 (頂部)
+    // 先繪製靜止粒子（平衡點）以較暗顏色，使用垂直線
+    ctx.lineWidth = 1;
+    for (let i = 0; i < cols; i++) {
+        // 每4條綠線，其他白線
+        if (i % 4 === 3) {
+            ctx.strokeStyle = "#00ff00"; // 較暗的綠色
+        } else {
+            ctx.strokeStyle = "rgba(255,255,255,0.7)"; // 較暗的白色
+        }
+        const baseX = i * spacingX + 20;
+        const startY = 50;
+        const endY = startY + (rows - 1) * spacingY;
+        ctx.beginPath();
+        ctx.moveTo(baseX, startY);
+        ctx.lineTo(baseX, endY);
+        ctx.stroke();
+    }
+    
+    // 然後繪製動態粒子，使用垂直線
+    ctx.lineWidth = 2;
+    for (let i = 0; i < cols; i++) {
+        // 每4條綠線，其他白線
+        if (i % 4 === 3) {
+            ctx.strokeStyle = "#00ff00"; // 綠色
+        } else {
+            ctx.strokeStyle = "#fff"; // 白色
+        }
+        const baseX = i * spacingX + 20;
+        const startY = 50;
+        const endY = startY + (rows - 1) * spacingY;
+        
+        // 縱波：位移方向與傳播方向平行 (X軸)
+        // 位移 = A * sin(kx - ωt)
+        const phase = k * baseX - omega * time;
+        const displacement = Math.sin(phase) * A;
+        
+        ctx.beginPath();
+        ctx.moveTo(baseX + displacement, startY);
+        ctx.lineTo(baseX + displacement, endY);
+        ctx.stroke();
+    }
+
+    // 輔助線：標示密部與疏部
+    ctx.strokeStyle = "rgba(255,255,255,0.7)";
+    ctx.beginPath();
+    ctx.moveTo(0, 200); ctx.lineTo(width, 200);
+    ctx.stroke();
+
+    // 2. 繪製位移波 (Displacement Wave)
+    ctx.beginPath();
+    ctx.strokeStyle = "#4facfe";
+    ctx.lineWidth = 3;
+    for (let x = 0; x < width; x++) {
+        const phase = k * x - omega * time;
+        const y = 300 - Math.sin(phase) * A;
+        if (x === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+    }
+    ctx.stroke();
+    ctx.fillText("位移波 s(x,t)", 10, 280);
+
+    // 3. 繪製速度波 (Velocity Wave)
+    ctx.beginPath();
+    ctx.strokeStyle = "#f4d03f";
+    ctx.lineWidth = 3;
+    for (let x = 0; x < width; x++) {
+        const phase = k * x - omega * time;
+        const y = 360 - Math.cos(phase) * A * omega;
+        if (x === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+    }
+    ctx.stroke();
+    ctx.fillText("速度波 v(x,t)", 10, 350);
+
+    // 4. 繪製壓力波 (Pressure Wave)
+    // 壓力波與位移波有 90 度相位差 (P = -B * ds/dx)
+    // 所以 sin 變成 cos (或偏移 pi/2)
+    ctx.beginPath();
+    ctx.strokeStyle = "#f093fb";
+    ctx.lineWidth = 3;
+    for (let x = 0; x < width; x++) {
+        const phase = k * x - omega * time;
+        // 壓力波在位移為 0 處達到極值
+        const y = 430 - Math.cos(phase) * A; 
+        if (x === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+    }
+    ctx.stroke();
+    ctx.fillText("壓力波 ΔP(x,t)", 10, 410);
+
+    // 標註「密部」與「疏部」
+    ctx.fillStyle = "#aaa";
+    // 簡化：移除未完成的標註
+
+    if (!isPaused) {
+        time += omega * speedFactor;
+        requestAnimationFrame(draw);
+    }
+}
+
+draw();
+</script>
+</body>
+</html>
