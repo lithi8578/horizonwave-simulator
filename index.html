@@ -18,7 +18,7 @@
 
     <h2>聲波：空氣分子震動與波形模擬</h2>
     <h3 id="waveEquation" style="margin-top: 0.2em; color: #d1f7c4;">位移方程式: s(x,t) = 30 sin(0.0314x - 0.20t)</h3>
-    <h3 id="velocityEquation" style="margin-top: 0.2em; color: #9bebff;">速度方程式: v(t) = 30 × 0.20 cos(0.0314x - 0.20t)</h3>
+    <h3 id="velocityEquation" style="margin-top: 0.2em; color: #9bebff;">速度方程式: v(x,t) = ∂s/∂t = −30 × 0.20 cos(0.0314x − 0.20t)</h3>
     
     <div class="controls">
         <div class="legend">
@@ -136,7 +136,7 @@ amplitudeControl.addEventListener('input', (e) => {
 
 function updateEquationText() {
     waveEquation.textContent = `位移方程式: s(x,t) = ${A} sin(${k.toFixed(4)}x - ${omega.toFixed(2)}t)`;
-    velocityEquation.textContent = `速度方程式: v(t) = ${A} × ${omega.toFixed(2)} cos(${k.toFixed(4)}x - ${omega.toFixed(2)}t)`;
+    velocityEquation.textContent = `速度方程式: v(x,t) = ∂s/∂t = −${A} × ${omega.toFixed(2)} cos(${k.toFixed(4)}x − ${omega.toFixed(2)}t)`;
 }
 
 kControl.addEventListener('input', (e) => {
@@ -167,7 +167,7 @@ speed01x.addEventListener('click', () => { speedFactor = 0.1; });
 
 stepBtn.addEventListener('click', () => {
     if (isPaused) {
-        time += omega;
+        time += 1; // 前進一幀（相位前進 ω）
         draw();
     }
 });
@@ -319,7 +319,9 @@ function draw() {
     ctx.lineWidth = 3;
     for (let x = 0; x < width; x++) {
         const phase = k * x - omega * time;
-        const y = 425 - Math.cos(phase) * A * omega;
+        // v = ∂s/∂t = −Aω cos(kx − ωt)；畫布 y 軸向下，所以 y = 中心 − v
+        const v = -Math.cos(phase) * A * omega;
+        const y = 425 - v;
         if (x === 0) ctx.moveTo(x, y);
         else ctx.lineTo(x, y);
     }
@@ -328,15 +330,16 @@ function draw() {
     ctx.fillText("速度波 v(x,t)", 10, 410);
 
     // 4. 繪製壓力波 (Pressure Wave)
-    // 壓力波與位移波有 90 度相位差 (P = -B * ds/dx)
-    // 所以 sin 變成 cos (或偏移 pi/2)
+    // ΔP = −B ∂s/∂x = −B·A·k cos(kx − ωt)
+    // 密部 (∂s/∂x < 0) 壓力為正、疏部壓力為負；顯示時把振幅縮放成 A
     ctx.beginPath();
     ctx.strokeStyle = "#f093fb";
     ctx.lineWidth = 3;
     for (let x = 0; x < width; x++) {
         const phase = k * x - omega * time;
         // 壓力波在位移為 0 處達到極值
-        const y = 500 - Math.cos(phase) * A; 
+        const dP = -Math.cos(phase) * A;
+        const y = 500 - dP;
         if (x === 0) ctx.moveTo(x, y);
         else ctx.lineTo(x, y);
     }
@@ -349,7 +352,8 @@ function draw() {
     // 簡化：移除未完成的標註
 
     if (!isPaused) {
-        time += omega * speedFactor;
+        // time 以「幀」為單位，相位 kx − ωt 每幀前進 ω·speedFactor
+        time += speedFactor;
         requestAnimationFrame(draw);
     }
 }
